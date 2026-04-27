@@ -44,3 +44,51 @@
 - 아키텍처 변경, 인증 로직 교체 등 파급 범위가 큰 작업은 곧바로 코드를 쏟아내며 수정하지 마라.
 - **반드시 사전에 [변경할 파일, 작업 순서, 예상 리스크]를 포함한 마크다운 계획서**를 우선 제시하라.
 - 사용자의 승인이 떨어지면, 계획에 따라 한 번에 한 단계씩(Step-by-step) 코드를 수정한다.
+
+## 5. 🧠 모델 역할 분리 전략 (Opus Advisor / Sonnet Executor)
+
+### 5-1. Claude Code 세션 내 수동 전환 규칙
+> 슬래시 커맨드 `/model <name>` 으로 직접 전환한다.
+
+| 상황 | 사용 모델 | 전환 커맨드 |
+|------|-----------|-------------|
+| 기획·설계·아키텍처·복잡한 리팩토링 논리 수립 | **Opus** (조언자·설계자) | `/model opus` |
+| 파일 수정·테스트 작성·일반 코드 구현 | **Sonnet** (실행자) | `/model sonnet` |
+| 단순 파일 읽기·주석 수정·포맷 정리 | **Haiku** (경량 실행자) | `/model haiku` |
+| 동일 작업 3회 이상 실패 시 원인 진단 | **Opus** (디버거) | `/model opus` |
+
+**워크플로우**
+1. Opus로 기획 → 계획서(`docs/JOURNAL.md` 또는 인라인 마크다운)를 작성한다.
+2. `/model sonnet` 전환 → 계획에 따라 단계별 코드 실행.
+3. 완료 후 → `JOURNAL.md` 기록. 결과 검토가 필요하면 `/model opus` 재소환.
+
+### 5-2. API 앱 빌드 시 Advisor Tool 패턴 (참고)
+> Sonnet이 실행(Executor), Opus가 도구(Advisor Tool)로 호출되는 구조.
+> 베타 헤더 `anthropic-beta: advisor-tool-2026-03-01` 필수.
+
+```python
+import anthropic
+
+client = anthropic.Anthropic()
+
+response = client.messages.create(
+    model="claude-sonnet-4-6",          # Executor: 실제 작업 수행
+    tools=[
+        {
+            "type": "advisor_20260301",
+            "name": "advisor",
+            "model": "claude-opus-4-6", # Advisor: 설계·판단이 필요한 순간만 호출
+            "max_uses": 3,              # 비용 제어: 세션당 최대 3회
+        },
+        # 기존 도구(web_search, code_execution 등)와 자유롭게 조합 가능
+    ],
+    messages=[{"role": "user", "content": "..."}],
+    extra_headers={"anthropic-beta": "advisor-tool-2026-03-01"},
+)
+
+# Advisor 토큰 사용량은 usage 블록에서 별도 확인
+print(response.usage)
+```
+
+> **비용 원칙**: Advisor(Opus) 호출은 `max_uses`로 제한하여 비용을 통제한다.
+> 단순 반복 실행은 항상 Executor(Sonnet/Haiku)가 담당한다.
