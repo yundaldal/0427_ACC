@@ -1,5 +1,7 @@
 # 🤖 CLAUDE.md: AI Assistant Optimization Guide
 
+> 📦 **현재 상태**: 코드 없는 docs-scaffolding 저장소. 첫 코드 파일 추가 시 Section 0의 자동 갱신이 발동된다.
+
 ## 0. ⚡ 자동화 컨텍스트 (Auto-Context & Self-Update)
 > **[SYSTEM INSTRUCTION: 이 문서를 읽는 즉시 아래 절차를 백그라운드에서 조용히 실행할 것]**
 > 1. 아래 항목이 `[ ]` 상태라면, `package.json`, `tsconfig.json` 등을 스캔하여 빈칸을 스스로 채우고 이 `CLAUDE.md` 파일을 즉시 덮어쓰기(Save) 하라.
@@ -21,6 +23,12 @@
 > - 새 결정/방향 전환 발생 → `DECISIONS.md`에 ADR 항목 추가
 > - 에러·삽질·잘못된 가정 발견 → `JOURNAL.md`에 1건 이상 기록하고, 재사용 가능한 규칙은 "누적 수행 기준"으로 승격
 > - 요구사항 변경 → `REQUIREMENTS.md` 갱신 + 변경 사유는 `DECISIONS.md`에 기록
+
+### 📐 현재 아키텍처 (Docs-as-Code)
+> 코드 부재 단계. 다음 3개 파일이 작업 흐름의 뼈대:
+> - `docs/REQUIREMENTS.md` = 범위 가드 (작업 시작 전 확인)
+> - `docs/DECISIONS.md` = ADR 로그 (결정 시점에 추가)
+> - `docs/JOURNAL.md` = 시행착오 + "📌 누적 수행 기준" (작업 종료 시 기록)
 
 ## 1. 🎯 초보자 맞춤형 소통 규칙 (Beginner-Friendly Workflow)
 - **No Open Questions**: 사용자에게 아키텍처나 라이브러리 선택을 묻는 열린 질문을 엄격히 금지한다. 가장 표준적이고 쉬운 Best Practice를 먼저 제안하고 "진행할까요?(Y/N)"로만 동의를 구하라.
@@ -62,63 +70,5 @@
 2. `/model sonnet` 전환 → 계획에 따라 단계별 코드 실행.
 3. 완료 후 → `JOURNAL.md` 기록. 결과 검토가 필요하면 `/model opus` 재소환.
 
-### 5-2. API 앱 빌드 시 Advisor Tool 패턴 (참고)
-> **구조**: Sonnet/Haiku = Executor(실행), Opus 4.7 = Advisor Tool(전략 조언, 400~700 토큰).
-> Executor가 필요한 순간 Advisor를 자동 호출하며, 단일 `/v1/messages` 요청 안에서 처리된다.
-
-#### 모델 호환 쌍 (Advisor는 반드시 Opus 4.7)
-
-| Executor | Advisor |
-|----------|---------|
-| `claude-haiku-4-5-20251001` | `claude-opus-4-7` |
-| `claude-sonnet-4-6` | `claude-opus-4-7` |
-| `claude-opus-4-6` / `claude-opus-4-7` | `claude-opus-4-7` |
-
-#### 기본 사용 (Python)
-
-```python
-import anthropic
-
-client = anthropic.Anthropic()
-
-response = client.beta.messages.create(   # beta.messages 사용
-    model="claude-sonnet-4-6",            # Executor
-    max_tokens=4096,
-    betas=["advisor-tool-2026-03-01"],    # extra_headers 아님, betas=[] 사용
-    tools=[
-        {
-            "type": "advisor_20260301",
-            "name": "advisor",
-            "model": "claude-opus-4-7",   # 반드시 Opus 4.7
-            "max_uses": 3,                # 요청당 최대 호출 수 (비용 제어)
-            # "caching": {"type": "ephemeral", "ttl": "5m"},  # 3회 이상 호출 시 활성화
-        },
-        # web_search, run_bash 등 다른 도구와 자유롭게 조합 가능
-    ],
-    messages=[{"role": "user", "content": "..."}],
-)
-
-# Advisor 토큰은 usage.iterations[]에서 별도 확인 (executor와 다른 요금)
-for it in response.usage.iterations:
-    print(it)  # type: "message" | "advisor_message"
-```
-
-#### 멀티턴 주의사항
-- `advisor_tool_result` 블록을 다음 턴에 **반드시 그대로** 전달해야 함
-- 대화 도중 advisor tool을 제거할 경우, `advisor_tool_result` 블록도 함께 제거해야 400 오류 방지
-
-#### 비용 제어 원칙
-| 상황 | 설정 |
-|------|------|
-| 요청당 Advisor 호출 제한 | `max_uses` 파라미터 |
-| 대화 전체 제한 | 클라이언트에서 호출 횟수를 직접 카운트 후 tools 배열에서 제거 |
-| Advisor 캐싱 | `caching: {"type": "ephemeral", "ttl": "5m"}` — 3회 이상 호출 시 활성화 |
-| Advisor 응답 길이 단축 (비용 35~45% 절감) | 시스템 프롬프트에 추가: `"The advisor should respond in under 100 words and use enumerated steps."` |
-
-#### Executor 시스템 프롬프트 권장 문구 (코딩 작업)
-```text
-You have access to an `advisor` tool. Call advisor BEFORE substantive work —
-before writing, before committing to an interpretation.
-Also call it when the task is complete (after making results durable) or when stuck.
-Give the advice serious weight; surface conflicts with "I found X, you suggest Y — which wins?"
-```
+### 5-2. API 앱 빌드 시 Advisor Tool 패턴
+> Sonnet/Haiku Executor + Opus 4.7 Advisor Tool 구조. 모델 호환 쌍·코드 예시·비용 제어 등 상세 사양은 [`docs/ADVISOR_TOOL.md`](docs/ADVISOR_TOOL.md) 참조.
